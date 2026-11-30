@@ -16,8 +16,14 @@ def safe_folder_name(participant_id: str) -> str:
 def write_per_participant(df: pd.DataFrame, out: Path, survey: str, id_column: str) -> None:
     """out/<participant>/<survey>.csv"""
     n = 0
-    for participant_id, rows in df.groupby(id_column):
-        folder = out / safe_folder_name(participant_id)
+    if "season" in df.columns:
+        group_columns = [id_column, "season"]
+    else:
+        group_columns = [id_column]
+    for key, rows in df.groupby(group_columns):
+        folder = out / safe_folder_name(key[0])
+        if len(key) == 2:
+            folder = folder / f"S{key[1]}"
         folder.mkdir(parents=True, exist_ok=True)
         rows.to_csv(folder / f"{survey}.csv", index=False, encoding="utf-8-sig")
         n += 1

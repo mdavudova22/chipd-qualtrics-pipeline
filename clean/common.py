@@ -8,6 +8,7 @@ from __future__ import annotations
 import pandas as pd
 
 from clean import clinical_enrolment, clinical_screening, enrolment, retrospective, seasonal
+from qc import QualityNotes
 
 
 def drop_previews(df: pd.DataFrame, season: int | None) -> pd.DataFrame:
@@ -15,19 +16,20 @@ def drop_previews(df: pd.DataFrame, season: int | None) -> pd.DataFrame:
     preview = pd.Series(False, index=df.index)
     if "DistributionChannel" in df.columns:
         preview |= df["DistributionChannel"].str.lower().eq("preview")
-    if "Status" in df.columns:
-        preview |= df["Status"].isin(["Survey Preview", "1"])
+    if "ResponseType" in df.columns:
+        preview |= df["ResponseType"].isin(["Survey Preview", "1"])
     return df.loc[~preview]
 
 
 def drop_columns(df: pd.DataFrame, season: int | None) -> pd.DataFrame:
-    """Remove unnecessary Qualtrics columns"""
-    columns_to_drop=['DistributionChannel','ExternalDataReference','Q_DataPolicyViolations','RecordedDate',
-    'ResponseId','Status','UserLanguage']
-    df=df.drop(columns=columns_to_drop)
-    return df
+    """Remove unnecessary and identifying Qualtrics columns"""
+    columns_to_drop = ['DistributionChannel', 'ExternalDataReference', 'ExternalReference',
+                       'QDataPolicyViolations', 'RecordedDate', 'ResponseID', 'ResponseType',
+                       'UserLanguage', 'IPAddress', 'LocationLatitude', 'LocationLongitude',
+                       'RecipientEmail', 'RecipientFirstName', 'RecipientLastName']
+    return df.drop(columns=columns_to_drop, errors="ignore")
 
-def clean(df: pd.DataFrame, survey: str, season: int | None = None) -> pd.DataFrame:
+def clean(df: pd.DataFrame, survey: str, season: int | None, notes: QualityNotes) -> pd.DataFrame:
     if survey == "seasonal":
         survey_steps = seasonal.STEPS
     elif survey == "retrospective":
@@ -48,5 +50,6 @@ def clean(df: pd.DataFrame, survey: str, season: int | None = None) -> pd.DataFr
         before = len(df)
         df = step(df, season)
         if len(df) != before:
-            print(f"   {label}{step.__name__}: {before} -> {len(df)} rows")
+            notes.add("Rows removed by cleaning step", survey,
+                      f"{label}{step.__name__}: {before} -> {len(df)} rows")
     return df

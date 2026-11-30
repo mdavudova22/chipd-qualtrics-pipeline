@@ -8,22 +8,25 @@ import pandas as pd
 from clean.common import clean
 from discovery import ExportFile, find_exports, latest_export, latest_per_season
 from load import read_qualtrics_csv
+from qc import QualityNotes
 from surveys import EXPECTED_SEASONS, SEASONAL
 from write import write_all, write_per_participant
 
 MODES = ("participant", "all", "both")
 
 
-def select_exports(source: Path, survey: str) -> list[tuple[int | None, ExportFile]]:
+def select_exports(source: Path, survey: str,
+                   notes: QualityNotes) -> list[tuple[int | None, ExportFile]]:
     """[(season, export)]: the newest export per season, or one newest export."""
-    exports, _ = find_exports(source)
+    exports, skipped = find_exports(source)
+    for path in skipped:
+        notes.add("Skipped file (not a recognised export)", "", str(path))
     if survey in SEASONAL:
         latest = latest_per_season(exports, survey)
         if not latest:
             raise SystemExit(f"No {survey} exports found under {source}")
-        missing = EXPECTED_SEASONS - set(latest)
-        if missing:
-            print(f"Note: no {survey} export found for season(s) {sorted(missing)}")
+        for season in sorted(EXPECTED_SEASONS - set(latest)):
+            notes.add("Missing season", survey, f"No export found for season {season}")
         return list(latest.items())
 
     export = latest_export(exports, survey)
@@ -32,16 +35,17 @@ def select_exports(source: Path, survey: str) -> list[tuple[int | None, ExportFi
     return [(None, export)]
 
 
-def process(survey: str, source: Path, out: Path, id_column: str, mode: str) -> None:
+def process(survey: str, source: Path, out: Path, id_column: str, mode: str,
+            notes: QualityNotes) -> None:
     seasonal = survey in SEASONAL
     frames = []
-    for season, export in select_exports(source, survey):
+    for season, export in select_exports(source, survey, notes):
         label = f"S{season}" if seasonal else survey
         print(f"{label}: {export.path.parent.name}/{export.path.name}")
-        df = read_qualtrics_csv(export.path)
+        df = read_qualtrics_csv(export.path, survey, notes)
         if id_column not in df.columns:
             raise SystemExit(f"ID column '{id_column}' not found in {export.path.name}")
-        df = clean(df, survey, season)
+        df = clean(df, survey, season, notes)
         if id_column not in df.columns:
             raise SystemExit(f"ID column '{id_column}' was removed while cleaning {survey}")
         if seasonal:
@@ -53,7 +57,8 @@ def process(survey: str, source: Path, out: Path, id_column: str, mode: str) -> 
 
     no_id = combined[id_column].isna()
     if no_id.any():
-        print(f"Dropped {int(no_id.sum())} response(s) with no participant ID")
+        notes.add("Responses with no participant ID (dropped)", survey,
+                  f"{int(no_id.sum())} response(s)")
         combined = combined.loc[~no_id]
 
     first = [id_column, "season"] if seasonal else [id_column]

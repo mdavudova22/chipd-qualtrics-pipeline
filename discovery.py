@@ -9,7 +9,7 @@ from pathlib import Path
 # <name>_<date>_<HH.MM>, optionally followed by a browser duplicate suffix " (1)"
 EXPORT_RE = re.compile(
     r"^(?P<stem>.+?)_" #capture everything into stem from the beginning of the string until the first underscore
-    r"(?P<date>[A-Za-z]+ \d{1,2}, ?\d{4}|\d{1,2} [A-Za-z]+ \d{4})" #2 types of date: either MonthName (captured through capturing as many letters as possible) + up to 2 digits (day), yyyy(4 digits) OR 2 digits + MonthName + 4 digits (for year)
+    r"(?P<date>[A-Za-z]+\s+\d{1,2},\s*\d{4}|\d{1,2}\s+[A-Za-z]+\s+\d{4})" #2 types of date: either MonthName (captured through capturing as many letters as possible) + up to 2 digits (day), yyyy(4 digits) OR 2 digits + MonthName + 4 digits (for year)
     r"_(?P<time>\d{1,2}\.\d{2})" #2digits.2digits capture as time
     r"(?: \(\d+\))?$" #allow to include things like (2) for file downloads
 ) #create a regex object with this pattern
@@ -17,7 +17,6 @@ EXPORT_RE = re.compile(
 #%B is full month name, %d is day, %Y is 4 digit year, % is hh, %M is mm
 DATE_FORMATS = (
     "%B %d, %Y %H.%M",  # Qualtrics native: September 30, 2026_11.44
-    "%B %d,%Y %H.%M",
     "%d %B %Y %H.%M",   # legacy renamed:   2 April 2026_04.52
 )
 
@@ -31,6 +30,8 @@ class ExportFile:
 
 #function that takes in date and time strings, and returns a datetime object
 def parse_timestamp(date_text: str, time_text: str) -> datetime | None:
+    date_text = re.sub(r",\s*", ", ", date_text)
+    date_text = " ".join(date_text.split())
     for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(f"{date_text} {time_text}", fmt)
@@ -41,7 +42,8 @@ def parse_timestamp(date_text: str, time_text: str) -> datetime | None:
 
 def classify(stem: str) -> tuple[str | None, int | None]:
     """Survey type and season from the part of the filename before the date."""
-    s = " ".join(stem.split()).lower() #split stem on whitespace, join this into one string with a single whitespace between and lower
+    s = stem.replace("_", " ")
+    s = " ".join(s.split()).lower() #split stem on whitespace, join this into one string with a single whitespace between and lower
     m = re.search(r"\(s(\d)\)", s) or re.search(r"\bseason (\d)\b", s) #looks for season name in s
     season = int(m.group(1)) if m else None
     if "retrospective" in s:
@@ -61,7 +63,7 @@ def parse_export(path: Path) -> ExportFile | None:
     m = EXPORT_RE.match(path.stem) #checks whether the filename without extension (path.stem) matches the EXPORT_RE object pattern
     if not m:
         return None
-    exported_at = parse_timestamp(" ".join(m["date"].split()), m["time"]) #get date with parse_timestamp function from m
+    exported_at = parse_timestamp(m["date"], m["time"]) #get date with parse_timestamp function from m
     survey, season = classify(m["stem"]) #get survey and season by classify function
     if exported_at is None or survey is None:
         return None
@@ -91,7 +93,7 @@ def latest_per_season(exports: list[ExportFile], survey: str) -> dict[int, Expor
     return dict(sorted(latest.items()))
 
 def latest_export(exports: list[ExportFile], survey: str) -> ExportFile | None:
-    """Newest export for a survey without seasons (enrolment, clinical screener, ...)."""
+    """Newest export for a survey without seasons (enrolment, clinical screener, ...), sorts based on exported_at attribute"""
     candidates = [e for e in exports if e.survey == survey]
     return max(candidates, key=lambda e: e.exported_at, default=None)
 

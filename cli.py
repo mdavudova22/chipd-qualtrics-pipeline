@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from pipeline import MODES, process
+from qc import QualityNotes
 from surveys import ALL
 
 
@@ -24,8 +25,12 @@ def main(argv: list[str] | None = None) -> int:
                           "all: every participant in <out>/all; both: write both")
 
     args = parser.parse_args(argv)
+    out = Path(args.out)
+    notes = QualityNotes()
     for survey in args.surveys:
-        process(survey, Path(args.source), Path(args.out), args.id_column, args.mode)
+        process(survey, Path(args.source), out, args.id_column, args.mode, notes)
+    path = notes.write(out)
+    print(f"Wrote {len(notes.rows)} quality check note(s) to {path}")
     return 0
 
 
